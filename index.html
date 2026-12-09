@@ -415,10 +415,11 @@ function vReview(){
 function startRev(){const p=pool();if(!p.length)return alert("Hãy chọn chương có câu hỏi.");S={cards:shuf(p),i:0,flip:false};vReview()}
 function mv(d){S.i=(S.i+d+S.cards.length)%S.cards.length;S.flip=false;vReview()}
 let IV;
-const ansText=q=>q.t==="fill"?q.a:q.o[q.a];
+const mcIndex=v=>typeof v==="number"&&Number.isInteger(v)?v:typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v):NaN;
+const ansText=q=>q.t==="fill"?q.a:q.o[mcIndex(q.a)];
 const normF=s=>String(s||"").split(/[;；\n]/).map(x=>x.trim().toLowerCase().replace(/\s+/g," ").replace(/[.,!?]+$/,"")).filter(Boolean).join(";");
-const isOk=(q,v)=>q.t==="fill"?normF(v)===normF(q.a):v===q.a;
-const validQ=x=>x&&x.q&&(x.t==="fill"?typeof x.a==="string"&&x.a.trim():Array.isArray(x.o)&&x.o.length>1&&Number.isInteger(x.a)&&x.o[x.a]!==undefined);
+const isOk=(q,v)=>q.t==="fill"?normF(v)===normF(q.a):v!==undefined&&v!==null&&Number.isInteger(mcIndex(v))&&mcIndex(v)===mcIndex(q.a);
+const validQ=x=>x&&x.q&&(x.t==="fill"?typeof x.a==="string"&&x.a.trim():Array.isArray(x.o)&&x.o.length>1&&Number.isInteger(mcIndex(x.a))&&x.o[mcIndex(x.a)]!==undefined);
 const fmtT=()=>{const s=Math.floor((Date.now()-S.t0)/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
 function vReview(){
  $("#ph").hidden=!!S.rq;
@@ -428,7 +429,7 @@ function vReview(){
  const lines=String(q.q).split("\n");
  const head=lines.length>1?lines[0]:fill?"Điền từ thích hợp vào chỗ trống.":q.q.includes("__")?"Chọn phương án hoàn thành đúng.":q.q;
  const ctx=lines.length>1?lines.slice(1).join("\n"):head===q.q?"":q.q;
- const cls=k=>!S.checked?"":k===q.a?"ok":k===S.picked?"no":"dim";
+ const cls=k=>!S.checked?"":isOk(q,k)?"ok":k===S.picked?"no":"dim";
  const mark=k=>cls(k)==="ok"?`<svg class="answer-state-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.3 4.3L19 7.8"/></svg>`:cls(k)==="no"?`<svg class="answer-state-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>`:`<span class="answer-letter">${"ABCDEFGH"[k]}</span>`;
  $("#app").innerHTML=`<div class="rv"><div class="qh"><button class="btn sm" onclick="exitRev()">${ic("x")}Thoát</button><div class="ctr"><div class="cap">CÂU ${S.i+1}/${S.rq.length}</div><div class="tm" id="tm">${fmtT()}</div><div class="bar"><i style="width:${(S.i+(S.checked?1:0))/S.rq.length*100}%"></i></div></div><span class="tag t2">${esc(q.ch)}</span></div>
  <h2 class="qq">${esc(head)}</h2>${ctx?`<div class="ctx">${esc(ctx)}</div>`:""}
@@ -441,7 +442,7 @@ function startRev(){const p=pool();if(!p.length){S={msg:"Hãy chọn chương c�
  IV=setInterval(()=>{const e=$("#tm");if(e)e.textContent=fmtT()},1000);vReview()}
 function exitRev(){clearInterval(IV);S={};vReview()}
 function rnext(){S.i++;S.checked=false;S.picked=null;S.fv="";vReview();scrollTo(0,0)}
-function rpick(k){const q=S.rq[S.i];if(S.checked)return;S.picked=k;S.checked=true;if(k===q.a)S.score++;vReview()}
+function rpick(k){const q=S.rq[S.i];if(S.checked)return;S.picked=k;S.checked=true;if(isOk(q,k))S.score++;vReview()}
 function rcheck(){const q=S.rq[S.i];S.fv=$("#fv").value;if(!S.fv.trim())return;S.checked=true;if(isOk(q,S.fv))S.score++;vReview()}
 document.addEventListener("keydown",e=>{if(tab!=="review"||!S.rq||S.i>=S.rq.length||/TEXTAREA|INPUT/.test(e.target.tagName))return;const q=S.rq[S.i];
  if(S.checked){if(e.key==="Enter")rnext();return}
@@ -490,7 +491,7 @@ function submitT(){const un=S.qs.filter((_,i)=>S.ans[i]===undefined).length;
 function vResult(){const n=S.qs.length,sc=S.res.score,wrong=S.qs.map((q,i)=>i).filter(i=>!isOk(S.qs[i],S.ans[i]));
  $("#app").innerHTML=`<div class="card result-summary" style="text-align:center"><div class="result-ring" style="--pct:${Math.round(sc/n*100)}%"><b>${Math.round(sc/n*100)}%</b></div><div class="result-label">${sc/n>=.8?"ĐẠT MỤC TIÊU":"CHƯA ĐẠT 80%"}</div><div class="result-stars">${sc/n>=.8?"★ ★ ★":sc/n>=.5?"★ ★ ☆":"☆ ☆ ☆"}</div><h2>${esc(S.scope)}</h2><p class="result-sub">Cần đúng ít nhất ${Math.ceil(n*.8)}/${n} câu. Kết quả lần này là ${sc}/${n} câu.</p><div class="result-stats"><div class="result-stat"><b>+0</b><span>XP nhận được</span></div><div class="result-stat"><b>${sc}/${n}</b><span>Câu trả lời đúng</span></div><div class="result-stat"><b>${wrong.length}</b><span>Câu trả lời chưa đúng</span></div></div>${wrong.length?`<h3 class="wrong-heading">Xem lại ${wrong.length} câu chưa đúng</h3>`:""}
  ${wrong.length?`<div class="row foot" style="margin-top:14px"><button class="btn pr" onclick="saveWrong(${JSON.stringify(wrong)})">${ic("bookmark")}Lưu ${wrong.length} câu sai vào sổ tay</button></div>`:"🎉 Đúng hết!"}</div>`+
- S.qs.map((q,i)=>`<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start"><b class="qt">Câu ${i+1}: ${esc(q.q)}</b><span class="st ${isOk(q,S.ans[i])?"ok":"no"}">${S.ans[i]===undefined?"Chưa trả lời":isOk(q,S.ans[i])?"Đúng":"Sai"}</span></div>${q.t==="fill"?`<div class="opt ${isOk(q,S.ans[i])?"ok":"no"}">Bạn trả lời: ${esc(S.ans[i]||"(trống)")}</div><div class="opt ok">Đáp án: ${esc(q.a)}</div>`:""}${(q.so||[]).map(([t,k],p)=>`<div class="opt ${k===q.a?"ok":S.ans[i]===k?"no":""}">${"ABCDEFGH"[p]}. ${esc(t)}${k===q.a?" · Đáp án đúng":S.ans[i]===k?" · Bạn chọn":""}</div>`).join("")}
+ S.qs.map((q,i)=>`<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start"><b class="qt">Câu ${i+1}: ${esc(q.q)}</b><span class="st ${isOk(q,S.ans[i])?"ok":"no"}">${S.ans[i]===undefined?"Chưa trả lời":isOk(q,S.ans[i])?"Đúng":"Sai"}</span></div>${q.t==="fill"?`<div class="opt ${isOk(q,S.ans[i])?"ok":"no"}">Bạn trả lời: ${esc(S.ans[i]||"(trống)")}</div><div class="opt ok">Đáp án: ${esc(q.a)}</div>`:""}${(q.so||[]).map(([t,k],p)=>`<div class="opt ${isOk(q,k)?"ok":S.ans[i]===k?"no":""}">${"ABCDEFGH"[p]}. ${esc(t)}${isOk(q,k)?" · Đáp án đúng":S.ans[i]===k?" · Bạn chọn":""}</div>`).join("")}
  ${q.e?`<div class="exp">💡 Giải thích: ${esc(q.e)}</div>`:""}
  ${!isOk(q,S.ans[i])?`<div style="margin-top:8px"><button class="btn sm" onclick="saveWrong([${i}])">${S.res.saved[i]?ic("check")+"Đã lưu":ic("bookmark")+"Lưu sổ tay"}</button></div>`:""}</div>`).join("")+
  `<div class="row foot"><button class="btn pr" onclick="S={};vTest()">Làm bài mới</button></div>`}
