@@ -417,7 +417,7 @@ function mv(d){S.i=(S.i+d+S.cards.length)%S.cards.length;S.flip=false;vReview()}
 let IV;
 const mcIndex=v=>typeof v==="number"&&Number.isInteger(v)?v:typeof v==="string"&&/^\d+$/.test(v.trim())?Number(v):NaN;
 const ansText=q=>q.t==="fill"?q.a:q.o[mcIndex(q.a)];
-const normF=s=>String(s||"").split(/[;；\n]/).map(x=>x.trim().toLowerCase().replace(/\s+/g," ").replace(/[.,!?]+$/,"")).filter(Boolean).join(";");
+const normF=s=>String(s||"").split(/[;；\n]/).map(x=>x.trim().toLowerCase().replace(/\s+/g," ").replace(/[.,!?]+$/,"" ).replace(/^([+-]?\d+),(\d+)$/,"$1.$2")).filter(Boolean).join(";");
 const isOk=(q,v)=>q.t==="fill"?normF(v)===normF(q.a):v!==undefined&&v!==null&&Number.isInteger(mcIndex(v))&&mcIndex(v)===mcIndex(q.a);
 const validQ=x=>x&&x.q&&(x.t==="fill"?typeof x.a==="string"&&x.a.trim():Array.isArray(x.o)&&x.o.length>1&&Number.isInteger(mcIndex(x.a))&&x.o[mcIndex(x.a)]!==undefined);
 const fmtT=()=>{const s=Math.floor((Date.now()-S.t0)/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
