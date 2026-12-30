@@ -322,14 +322,42 @@ const shuf=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1
 const uid=()=>"c"+Date.now().toString(36)+(Math.random()*1e3|0);
 const selCh=()=>D.chapters.filter(c=>SEL.has(c.id));
 const pool=()=>selCh().flatMap(c=>c.questions.filter(validQ).map(q=>({...q,ch:c.name})));
+/* ===== SMART QUESTION PROGRESS (CHƯA LÀM -> SAI -> ĐÚNG LÂU NHẤT) ===== */
+let PROG={review:{},test:{}};
+try{const p=JSON.parse(localStorage.getItem("ontap_progress")||"");if(p&&typeof p==="object")PROG={review:p.review||{},test:p.test||{}}}catch(e){}
+function saveProg(){try{localStorage.setItem("ontap_progress",JSON.stringify(PROG))}catch(e){}}
+function qKey(q){
+ const raw=(q.t==="fill"?"F":"M")+"|"+String(q.q||"").trim().replace(/\s+/g," ")+"|"+(Array.isArray(q.o)?q.o.join("\x1f"):"")+"|"+String(q.a??"").trim();
+ let h=5381;for(let i=0;i<raw.length;i++)h=((h<<5)+h+raw.charCodeAt(i))|0;
+ return "q"+(h>>>0).toString(36)+"_"+raw.length}
+function qStats(qs,mode){
+ const m=PROG[mode]||{};let unseen=0,wrong=0,right=0;
+ qs.forEach(q=>{const s=m[qKey(q)];if(!s)unseen++;else if(s.ok)right++;else wrong++});
+ return{unseen,wrong,right}}
+function recordQ(mode,q,ok,defer,ts){
+ const m=PROG[mode]||(PROG[mode]={}),k=qKey(q),prev=m[k];
+ m[k]={ok:ok?1:0,n:(prev?prev.n:0)+1,t:ts||Date.now()};
+ if(!defer)saveProg()}
+function pickSmart(list,mode,count){
+ const m=PROG[mode]||{},unseen=[],wrong=[],right=[];
+ list.forEach(q=>{const s=m[qKey(q)];if(!s)unseen.push(q);else if(s.ok)right.push({q,t:s.t||0,r:Math.random()});else wrong.push({q,t:s.t||0,r:Math.random()})});
+ const byOldest=(a,b)=>(a.t-b.t)||(a.r-b.r);
+ const ordered=[...shuf(unseen),...wrong.sort(byOldest).map(x=>x.q),...right.sort(byOldest).map(x=>x.q)];
+ return ordered.slice(0,count)}
+function resetProg(mode){
+ const chs=selCh(),target=chs.length?chs:D.chapters,label=chs.length?`${chs.length} chương đã chọn`:"tất cả các chương";
+ if(!confirm(`Đặt lại tiến độ câu đã làm (${mode==="review"?"Ôn tập":"Kiểm tra"}) cho ${label}?`))return;
+ const m=PROG[mode]||(PROG[mode]={});
+ target.forEach(c=>c.questions.forEach(q=>delete m[qKey(q)]));
+ saveProg();render()}
 const scopeName=()=>{const s=selCh();return s.length===D.chapters.length&&s.length>1?"Tổng hợp":s.map(c=>c.name).join(", ")};
 function chips(){return `<div class="chips">${D.chapters.map(c=>`<span class="chip ${SEL.has(c.id)?"on":""}" onclick="tg('${c.id}')">${esc(c.name)} · ${c.questions.length}</span>`).join("")}</div><button class="btn sm" onclick="selAll()">Chọn / bỏ tất cả</button>`}
 function picker(start,label){
  if(!D.chapters.length)return `<div class="card"><h3>Chưa có chương nào</h3><div class="row foot"><button class="btn pr" onclick="go('gen')">Nhập câu hỏi từ file</button></div></div>`;
- const sel=selCh(),total=pool().length,take=Math.min(Math.max(N,1),total),all=sel.length===D.chapters.length;
- return `<div class="pk-h"><h3>Hôm nay học gì?</h3><button class="link" onclick="selAll()">${all?"Bỏ chọn tất cả":"Chọn tất cả"}</button></div>
- <div class="tiles">${D.chapters.map((c,i)=>{const on=SEL.has(c.id);return `<button class="tile ${on?"on":""}" aria-pressed="${on}" onclick="tg('${c.id}')"><span class="num">${String(i+1).padStart(2,"0")}</span><span class="tick">${on?ic("tick"):""}</span><b>${esc(c.name)}</b><small>${ic("layers")}${c.questions.length} câu hỏi</small></button>`}).join("")}</div>
- <div class="dock"><div class="sum"><i id="tk" data-t="${total}">${take}</i><div><b>câu hỏi sẽ làm</b><span>${sel.length?`từ ${sel.length} chương đã chọn`:"Chọn ít nhất 1 chương"}</span></div></div>
+ const mode=start==="startRev"?"review":"test",sel=selCh(),p=pool(),total=p.length,take=Math.min(Math.max(N,1),total),all=sel.length===D.chapters.length,ps=qStats(p,mode),hasAny=ps.wrong+ps.right>0;
+ return `<div class="pk-h"><h3>Hôm nay học gì?</h3><div class="row" style="gap:14px;align-items:center">${hasAny||D.chapters.some(c=>{const cs=qStats(c.questions.filter(validQ),mode);return cs.wrong+cs.right>0})?`<button class="link" onclick="resetProg('${mode}')">Đặt lại tiến độ</button>`:""}<button class="link" onclick="selAll()">${all?"Bỏ chọn tất cả":"Chọn tất cả"}</button></div></div>
+ <div class="tiles">${D.chapters.map((c,i)=>{const on=SEL.has(c.id),qs=c.questions.filter(validQ),cs=qStats(qs,mode),started=cs.wrong+cs.right>0,meta=started?`${qs.length} câu · ${cs.unseen} mới${cs.wrong?` · ${cs.wrong} sai`:""}`:`${c.questions.length} câu hỏi`;return `<button class="tile ${on?"on":""}" aria-pressed="${on}" onclick="tg('${c.id}')"><span class="num">${String(i+1).padStart(2,"0")}</span><span class="tick">${on?ic("tick"):""}</span><b>${esc(c.name)}</b><small>${ic("layers")}${meta}</small></button>`}).join("")}</div>
+ <div class="dock"><div class="sum"><i id="tk" data-t="${total}">${take}</i><div><b>câu hỏi sẽ làm</b><span>${sel.length?(hasAny?`Mới ${ps.unseen} · Sai ${ps.wrong} · Đúng ${ps.right}`:`từ ${sel.length} chương đã chọn`):"Chọn ít nhất 1 chương"}</span></div></div>
  <div class="pick"><span>Số câu</span><div class="stepper"><button type="button" aria-label="Giảm 1 câu" onclick="stepN(-1)">−</button><input id="nin" type="number" min="1" inputmode="numeric" aria-label="Số câu" value="${N}" oninput="N=Math.max(parseInt(this.value)||10,1);$('#tk').textContent=Math.min(N,${total})"><button type="button" aria-label="Tăng 1 câu" onclick="stepN(1)">+</button></div></div>
  <button class="btn pr go" ${total?"":"disabled"} onclick="${start}()">${label} →</button></div>`}
 function stepN(d){N=Math.max(1,(parseInt($("#nin").value)||N)+d);$("#nin").value=N;const t=$("#tk");t.textContent=Math.min(N,+t.dataset.t)}
@@ -439,12 +467,12 @@ function vReview(){
  <div class="act"><button class="btn save" onclick="rsave()">${S.saved===S.i?ic("check")+"Đã lưu":ic("bookmark")+"Lưu sổ tay"}</button><button class="btn pr next" onclick="rnext()">${S.i+1<S.rq.length?"Câu tiếp theo →":"Xem kết quả →"}</button></div>`:fill?`<div class="act"><button class="btn pr next" onclick="rcheck()">Kiểm tra</button></div>`:`<div class="mu" style="text-align:center;margin-top:24px">Chọn một đáp án để kiểm tra. Phím tắt: 1-4 hoặc A-D.</div>`}</div>`}
 function rsave(){const q=S.rq[S.i];addNote({type:isOk(q,q.t==="fill"?S.fv:S.picked)?"theory":"wrong",q:q.q,a:ansText(q),e:q.e,ch:q.ch});S.saved=S.i;vReview()}
 function startRev(){const p=pool();if(!p.length){S={msg:"Hãy chọn chương có câu hỏi."};return vReview()}
- clearInterval(IV);S={rq:shuf(p).slice(0,Math.max(N,1)),i:0,score:0,checked:false,picked:null,fv:"",t0:Date.now()};
+ clearInterval(IV);S={rq:pickSmart(p,"review",Math.max(N,1)),i:0,score:0,checked:false,picked:null,fv:"",t0:Date.now()};
  IV=setInterval(()=>{const e=$("#tm");if(e)e.textContent=fmtT()},1000);vReview()}
 function exitRev(){clearInterval(IV);S={};vReview()}
 function rnext(){S.i++;S.checked=false;S.picked=null;S.fv="";vReview();scrollTo(0,0)}
-function rpick(k){const q=S.rq[S.i];if(S.checked)return;S.picked=k;S.checked=true;if(k===q.a)S.score++;vReview()}
-function rcheck(){const q=S.rq[S.i];S.fv=$("#fv").value;if(!S.fv.trim())return;S.checked=true;if(isOk(q,S.fv))S.score++;vReview()}
+function rpick(k){const q=S.rq[S.i];if(S.checked)return;S.picked=k;S.checked=true;const ok=k===q.a;if(ok)S.score++;recordQ("review",q,ok);vReview()}
+function rcheck(){const q=S.rq[S.i];S.fv=$("#fv").value;if(!S.fv.trim())return;S.checked=true;const ok=isOk(q,S.fv);if(ok)S.score++;recordQ("review",q,ok);vReview()}
 document.addEventListener("keydown",e=>{if(tab!=="review"||!S.rq||S.i>=S.rq.length||/TEXTAREA|INPUT/.test(e.target.tagName))return;const q=S.rq[S.i];
  if(S.checked){if(e.key==="Enter")rnext();return}
  if(q.t==="fill")return;const k="1234abcd".indexOf(e.key.toLowerCase());if(k>=0&&k%4<q.o.length)rpick(k%4)});
@@ -482,11 +510,12 @@ function vTest(){
  $("#app").innerHTML=`<div class="mu">${esc(S.scope)} · ${S.qs.length} câu</div>`+S.qs.map((q,i)=>`<div class="card"><b class="qt">Câu ${i+1}: ${esc(q.q)}</b>
  ${q.t==="fill"?`<textarea placeholder="Nhập đáp án (nhiều từ: cách nhau bằng dấu ;)" oninput="S.ans[${i}]=this.value">${esc(S.ans[i]||"")}</textarea>`:""}${(q.so||[]).map(([t,k],p)=>`<label class="opt"><input type="radio" name="q${i}" onchange="S.ans[${i}]=${k}" ${S.ans[i]===k?"checked":""}>${"ABCDEFGH"[p]}. ${esc(t)}</label>`).join("")}</div>`).join("")+
  `<div class="row foot" style="margin-top:14px"><button class="btn" onclick="S={};vTest()">Huỷ</button><button class="btn pr" onclick="submitT()">Nộp bài</button></div>`}
-function startTest(){const p=shuf(pool());if(!p.length)return alert("Hãy chọn chương có câu hỏi.");
+function startTest(){const p=pool();if(!p.length)return alert("Hãy chọn chương có câu hỏi.");
  const n=Math.min(Math.max(N,1),p.length);
- S={qs:p.slice(0,n).map(q=>({...q,so:q.o?q.o.map((t,k)=>[t,k]):null})),ans:{},scope:scopeName()};vTest()}
+ S={qs:pickSmart(p,"test",n).map(q=>({...q,so:q.o?q.o.map((t,k)=>[t,k]):null})),ans:{},scope:scopeName()};vTest()}
 function submitT(){const un=S.qs.filter((_,i)=>S.ans[i]===undefined).length;
  if(un&&!confirm(`Còn ${un} câu chưa trả lời. Vẫn nộp?`))return;
+ const now=Date.now();S.qs.forEach((q,i)=>{if(S.ans[i]!==undefined)recordQ("test",q,isOk(q,S.ans[i]),true,now+i)});saveProg();
  const score=S.qs.filter((q,i)=>isOk(q,S.ans[i])).length;
  D.history.push({id:uid(),t:new Date().toLocaleDateString("vi-VN"),scope:S.scope,score,total:S.qs.length});save();S.res={score,saved:{}};vTest();scrollTo(0,0)}
 function vResult(){const n=S.qs.length,sc=S.res.score,wrong=S.qs.map((q,i)=>i).filter(i=>!isOk(S.qs[i],S.ans[i]));
